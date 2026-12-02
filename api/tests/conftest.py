@@ -19,6 +19,7 @@ DB_PORT = int(os.environ.get("DB_PORT", "14333"))
 @pytest.fixture(scope="session")
 def settings() -> Settings:
     return Settings(
+        environment="local",
         database_url=f"mssql+pymssql://portal_app:{APP_PASSWORD}@localhost:{DB_PORT}/portal",
         blob_account_name="devstoreaccount1",
         blob_account_url="http://127.0.0.1:10000/devstoreaccount1",

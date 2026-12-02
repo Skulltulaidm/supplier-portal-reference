@@ -33,6 +33,7 @@ cd api && uv run python scripts/migrate.py && uv run python scripts/seed_dev.py
 `migrate.py` applies the SQL files once to a fresh container. Reset with `docker compose down && docker compose up -d`.
 
 ```sh
+export PORTAL_ENVIRONMENT=local
 export PORTAL_DATABASE_URL="mssql+pymssql://portal_app:$APP_PASSWORD@localhost:14333/portal"
 export PORTAL_BLOB_ACCOUNT_NAME=devstoreaccount1
 export PORTAL_BLOB_ACCOUNT_URL=http://127.0.0.1:10000/devstoreaccount1
