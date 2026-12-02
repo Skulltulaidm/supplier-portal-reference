@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+node_modules/
+dist/
+.env
+.terraform/
+*.tfstate*
+.pytest_cache/
+.env.local
+.playwright-mcp/
+.idea/
+.claude/
+.remember/
+.playwright-mcp/
+CLAUDE.md

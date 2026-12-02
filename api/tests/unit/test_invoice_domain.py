@@ -1,0 +1,47 @@
+from decimal import Decimal
+from uuid import uuid4
+
+import pytest
+
+from portal.modules.invoices.domain import (
+    ConflictingScanResult,
+    Invoice,
+    InvoiceStatus,
+    NewInvoice,
+    ScanStatus,
+)
+
+
+def receive_invoice() -> Invoice:
+    return Invoice.receive(uuid4(), NewInvoice(uuid4(), Decimal("1160.00"), "MXN"))
+
+
+def test_new_invoice_waits_for_scan():
+    invoice = receive_invoice()
+    assert (invoice.status, invoice.scan_status) == (InvoiceStatus.RECEIVED, ScanStatus.PENDING)
+
+
+def test_non_positive_total_is_rejected():
+    with pytest.raises(ValueError):
+        Invoice.receive(uuid4(), NewInvoice(uuid4(), Decimal("0"), "MXN"))
+
+
+def test_clean_scan_keeps_invoice_received():
+    invoice = receive_invoice().apply_scan_result(clean=True)
+    assert (invoice.status, invoice.scan_status) == (InvoiceStatus.RECEIVED, ScanStatus.CLEAN)
+
+
+def test_blocked_scan_rejects_invoice():
+    invoice = receive_invoice().apply_scan_result(clean=False)
+    assert (invoice.status, invoice.scan_status) == (InvoiceStatus.REJECTED, ScanStatus.BLOCKED)
+
+
+def test_repeated_scan_result_changes_nothing():
+    scanned = receive_invoice().apply_scan_result(clean=True)
+    assert scanned.apply_scan_result(clean=True) is scanned
+
+
+def test_opposite_scan_result_is_a_conflict():
+    scanned = receive_invoice().apply_scan_result(clean=True)
+    with pytest.raises(ConflictingScanResult):
+        scanned.apply_scan_result(clean=False)
