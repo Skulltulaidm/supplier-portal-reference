@@ -1,17 +1,22 @@
+# Servicios para desarrollo local. Sustituyen a lo que en Azure es Azure SQL y Blob Storage.
 services:
+  # Base de datos. platform amd64: la imagen es de Intel; en Mac con chip Apple corre emulada.
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2022-latest
     platform: linux/amd64
     environment:
       ACCEPT_EULA: "Y"
+      # Contraseña SOLO de desarrollo. En Azure no existe: se usa identidad administrada.
       MSSQL_SA_PASSWORD: ${SA_PASSWORD:-Dev-Only-Passw0rd!}
     ports:
       - "14333:1433"
+    # Docker marca el contenedor como "healthy" cuando SQL Server ya acepta conexiones.
     healthcheck:
       test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q \"SELECT 1\" || exit 1"]
       interval: 5s
       retries: 30
 
+  # Emulador local de Azure Blob Storage.
   azurite:
     image: mcr.microsoft.com/azure-storage/azurite
     command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck

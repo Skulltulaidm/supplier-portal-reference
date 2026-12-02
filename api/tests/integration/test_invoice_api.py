@@ -1,3 +1,5 @@
+"""Pruebas de la API completa: HTTP, SQL Server y Azurite (emulador de Blob Storage)."""
+
 from uuid import uuid4
 
 import httpx
@@ -29,6 +31,7 @@ def blob_uri(upload_url: str) -> str:
     return upload_url.split("?")[0]
 
 
+# El permiso de subida deja crear el archivo, pero la misma URL no sirve para leerlo.
 def test_upload_permission_allows_create_but_not_read(client, supplier_ids):
     created = create_invoice(client, supplier_ids[0]).json()
     upload = created["upload"]
@@ -40,6 +43,7 @@ def test_upload_permission_allows_create_but_not_read(client, supplier_ids):
     assert read.status_code == 403
 
 
+# Repetir la petición con la misma llave devuelve la misma factura; con otros datos, error.
 def test_same_idempotency_key_returns_the_same_invoice(client, supplier_ids):
     headers = supplier_headers(supplier_ids[0], key="retry-1")
     body = {"sat_uuid": str(uuid4()), "total": "50.00", "currency": "MXN"}
@@ -53,6 +57,7 @@ def test_same_idempotency_key_returns_the_same_invoice(client, supplier_ids):
     assert other_body.json()["code"] == "idempotency_key_reused"
 
 
+# Sin la cabecera Idempotency-Key se rechaza con un error en formato RFC 9457.
 def test_missing_idempotency_key_is_a_problem_document(client, supplier_ids):
     headers = {"authorization": f"Bearer dev:supplier:{supplier_ids[0]}"}
     response = client.post("/v1/invoices", json={"sat_uuid": str(uuid4()), "total": "1.00", "currency": "MXN"}, headers=headers)
@@ -61,6 +66,7 @@ def test_missing_idempotency_key_is_a_problem_document(client, supplier_ids):
     assert response.headers["content-type"] == "application/problem+json"
 
 
+# Registrar dos veces el mismo UUID del SAT da 409.
 def test_duplicate_sat_uuid_is_a_conflict(client, supplier_ids):
     sat_uuid = str(uuid4())
     create_invoice(client, supplier_ids[0], sat_uuid=sat_uuid)
@@ -70,6 +76,7 @@ def test_duplicate_sat_uuid_is_a_conflict(client, supplier_ids):
     assert (response.status_code, response.json()["code"]) == (409, "duplicate_invoice")
 
 
+# Un proveedor que pide la factura de otro recibe 404, como si no existiera.
 def test_another_supplier_gets_not_found(client, supplier_ids):
     invoice_id = create_invoice(client, supplier_ids[0]).json()["id"]
 
@@ -78,6 +85,7 @@ def test_another_supplier_gets_not_found(client, supplier_ids):
     assert (response.status_code, response.json()["code"]) == (404, "invoice_not_found")
 
 
+# La ruta interna exige token (401 sin él) y el rol Portal.Internal (403 si es un proveedor).
 def test_internal_route_requires_the_internal_role(client, supplier_ids):
     body = {"blob_uri": "http://x/invoices/a/b.xml", "clean": True}
 
@@ -85,6 +93,7 @@ def test_internal_route_requires_the_internal_role(client, supplier_ids):
     assert client.post("/v1/internal/scan-results", json=body, headers=supplier_headers(supplier_ids[0])).status_code == 403
 
 
+# Un resultado limpio se registra; repetirlo no causa error ni cambios.
 def test_clean_scan_is_recorded_and_repeating_it_is_harmless(client, supplier_ids):
     created = create_invoice(client, supplier_ids[0]).json()
     body = {"blob_uri": blob_uri(created["upload"]["url"]), "clean": True}
@@ -97,6 +106,7 @@ def test_clean_scan_is_recorded_and_repeating_it_is_harmless(client, supplier_id
     assert (invoice["status"], invoice["scan_status"]) == ("received", "clean")
 
 
+# Un resultado con malware deja la factura rechazada.
 def test_blocked_scan_rejects_the_invoice(client, supplier_ids):
     created = create_invoice(client, supplier_ids[0]).json()
     body = {"blob_uri": blob_uri(created["upload"]["url"]), "clean": False}
@@ -107,6 +117,7 @@ def test_blocked_scan_rejects_the_invoice(client, supplier_ids):
     assert (invoice["status"], invoice["scan_status"]) == ("rejected", "blocked")
 
 
+# Un resultado para un archivo que no pertenece a ninguna factura da 404.
 def test_scan_result_for_an_unknown_blob_is_not_found(client):
     body = {"blob_uri": "http://127.0.0.1:10000/devstoreaccount1/invoices/nobody/none.xml", "clean": True}
 
@@ -115,6 +126,7 @@ def test_scan_result_for_an_unknown_blob_is_not_found(client):
     assert response.status_code == 404
 
 
+# Con Front Door configurado, una petición sin su cabecera se bloquea; /healthz queda exenta.
 def test_front_door_check_blocks_direct_access(settings, blob_store, supplier_ids):
     app = create_app(settings.model_copy(update={"front_door_id": "fd-123"}))
     headers = {"authorization": f"Bearer dev:supplier:{supplier_ids[0]}"}

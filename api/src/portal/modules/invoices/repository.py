@@ -1,3 +1,9 @@
+"""Repositorio de facturas: aquí vive todo el SQL.
+
+El resto del código no escribe SQL; pide cosas a este archivo. Si cambia una columna o la base,
+solo se toca aquí.
+"""
+
 from collections.abc import Iterator
 from contextlib import contextmanager
 from uuid import UUID
@@ -16,11 +22,18 @@ from portal.modules.invoices.ports import InvoiceUnitOfWork, StoredRequest
 from portal.platform.actor import Actor
 from portal.platform.db import unit_of_work
 
+# Códigos de error de SQL Server cuando se viola una restricción UNIQUE.
 UNIQUE_VIOLATION_CODES = (2601, 2627)
 COLUMNS = "id, supplier_id, sat_uuid, total, currency, status, scan_status, blob_name, version, created_at"
 
+# Nota sobre seguridad: todas las consultas usan parámetros (:nombre) y nunca arman el SQL
+# pegando texto del usuario. Así se evita la inyección SQL.
+# Nota sobre seguridad por fila: ninguna consulta filtra por proveedor; la base lo hace sola
+# según el actor con que se abrió la conexión (ver platform/db.py).
+
 
 def _to_invoice(row: Row) -> Invoice:
+    """Convierte una fila de la base en un objeto Invoice del dominio."""
     return Invoice(
         id=UUID(str(row.id)),
         supplier_id=UUID(str(row.supplier_id)),
@@ -41,6 +54,8 @@ class SqlInvoiceRepository:
 
     def add(self, invoice: Invoice) -> Invoice:
         try:
+            # OUTPUT INSERTED.* devuelve la fila recién creada (con el id que asignó la base)
+            # en la misma instrucción, sin una segunda consulta.
             row = self._connection.execute(
                 text(
                     f"INSERT INTO dbo.invoice (supplier_id, sat_uuid, total, currency, status, scan_status, blob_name) "
@@ -59,12 +74,14 @@ class SqlInvoiceRepository:
                 },
             ).one()
         except IntegrityError as error:
+            # Si el UUID del SAT ya existe, la base lo rechaza: lo traducimos a un error de negocio.
             if error.orig.args[0] in UNIQUE_VIOLATION_CODES:
                 raise DuplicateInvoice from error
             raise
         return _to_invoice(row)
 
     def get(self, invoice_id: UUID) -> Invoice | None:
+        # Si la factura es de otro proveedor, la base no la devuelve y aquí llega None.
         row = self._connection.execute(
             text(f"SELECT {COLUMNS} FROM dbo.invoice WHERE id = :id"), {"id": str(invoice_id)}
         ).one_or_none()
@@ -83,6 +100,8 @@ class SqlInvoiceRepository:
         return _to_invoice(row) if row else None
 
     def save(self, invoice: Invoice) -> None:
+        # "Concurrencia optimista": solo actualiza si la versión sigue siendo la que leímos.
+        # Si alguien más la cambió, no se actualiza ninguna fila y avisamos del conflicto.
         result = self._connection.execute(
             text(
                 "UPDATE dbo.invoice SET status = :status, scan_status = :scan_status, version = version + 1 "
@@ -125,12 +144,16 @@ class SqlIdempotencyStore:
 
 
 class SqlInvoiceUnitOfWork:
+    """Junta los repositorios que comparten una misma conexión y transacción."""
+
     def __init__(self, connection: Connection) -> None:
         self.invoices = SqlInvoiceRepository(connection)
         self.idempotency = SqlIdempotencyStore(connection)
 
 
 def sql_unit_of_work_factory(engine: Engine):
+    """Devuelve la función que el servicio usa para abrir una unidad de trabajo."""
+
     @contextmanager
     def open_unit_of_work(actor: Actor) -> Iterator[InvoiceUnitOfWork]:
         with unit_of_work(engine, actor) as connection:

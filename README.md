@@ -2,6 +2,8 @@
 
 A thin vertical slice of the DIRAM supplier portal, meant to show the architecture as code. One use case runs end to end: a supplier registers an invoice, the file goes straight to Blob Storage, and a malware scan result comes back and updates the invoice.
 
+Source comments are in Spanish on purpose, to explain how the pieces fit together.
+
 Nothing here needs an Azure account or the Azure CLI. SQL Server and the Blob Storage emulator (Azurite) run in Docker.
 
 ## What it demonstrates

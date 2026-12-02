@@ -1,3 +1,9 @@
+"""Preparación común de las pruebas: configuración, conexión a SQL Server y a Azurite.
+
+Las pruebas de integración se saltan solas si los contenedores no están encendidos
+(docker compose up -d).
+"""
+
 import os
 import uuid
 
@@ -10,6 +16,7 @@ from portal.integrations.blob_storage import AzureBlobStore
 from portal.main import LOCAL_WEB_ORIGINS
 from portal.platform.config import Settings
 
+# Llave PÚBLICA del emulador Azurite (documentada por Microsoft). No es un secreto.
 AZURITE_KEY = "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw=="
 APP_PASSWORD = os.environ.get("APP_PASSWORD", "App-Dev-Passw0rd!")
 SA_PASSWORD = os.environ.get("SA_PASSWORD", "Dev-Only-Passw0rd!")
@@ -38,6 +45,7 @@ def admin_connection():
 
 
 @pytest.fixture
+# Crea dos proveedores nuevos por prueba, para que las pruebas no dependan unas de otras.
 def supplier_ids(admin_connection) -> tuple[uuid.UUID, uuid.UUID]:
     ids = []
     cursor = admin_connection.cursor()
@@ -52,6 +60,7 @@ def supplier_ids(admin_connection) -> tuple[uuid.UUID, uuid.UUID]:
 
 
 @pytest.fixture(scope="session")
+# Un engine con UNA sola conexión: así se prueba que la identidad no se filtra al reutilizarla.
 def single_connection_engine(settings: Settings, admin_connection):
     return create_engine(settings.database_url, pool_size=1, max_overflow=0)
 

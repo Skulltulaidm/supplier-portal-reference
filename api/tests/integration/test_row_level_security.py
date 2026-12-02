@@ -1,3 +1,8 @@
+"""Pruebas de seguridad por fila contra SQL Server real.
+
+Si la política se apaga, estas pruebas fallan: eso demuestra que de verdad la verifican.
+"""
+
 from decimal import Decimal
 from uuid import uuid4
 
@@ -14,6 +19,7 @@ def new_invoice(supplier_id):
     return Invoice.receive(supplier_id, NewInvoice(uuid4(), Decimal("100.00"), "MXN"))
 
 
+# Dos proveedores usan LA MISMA conexión (como en el pool). El segundo no debe ver nada del primero.
 def test_second_supplier_on_the_reused_connection_sees_nothing(single_connection_engine, supplier_ids):
     supplier_a, supplier_b = supplier_ids
     open_uow = sql_unit_of_work_factory(single_connection_engine)
@@ -29,6 +35,7 @@ def test_second_supplier_on_the_reused_connection_sees_nothing(single_connection
         assert uow.invoices.get(invoice.id) is not None
 
 
+# Un proveedor no puede modificar la factura de otro: para él, esa fila no existe.
 def test_supplier_cannot_update_another_suppliers_invoice(single_connection_engine, supplier_ids):
     supplier_a, supplier_b = supplier_ids
     open_uow = sql_unit_of_work_factory(single_connection_engine)
@@ -40,6 +47,7 @@ def test_supplier_cannot_update_another_suppliers_invoice(single_connection_engi
             uow.invoices.save(invoice.apply_scan_result(clean=False))
 
 
+# Un proveedor no puede crear una factura a nombre de otro.
 def test_supplier_cannot_insert_for_another_supplier(single_connection_engine, supplier_ids):
     supplier_a, supplier_b = supplier_ids
     open_uow = sql_unit_of_work_factory(single_connection_engine)
@@ -49,6 +57,7 @@ def test_supplier_cannot_insert_for_another_supplier(single_connection_engine, s
             uow.invoices.add(new_invoice(supplier_a))
 
 
+# Al terminar, la conexión queda sin identidad: sin actor no se ve ninguna fila.
 def test_context_is_cleared_after_the_unit_of_work(single_connection_engine, supplier_ids):
     supplier_a, _ = supplier_ids
     open_uow = sql_unit_of_work_factory(single_connection_engine)
@@ -60,6 +69,7 @@ def test_context_is_cleared_after_the_unit_of_work(single_connection_engine, sup
     assert remaining == 0
 
 
+# El actor "system" (rutas internas) sí ve las facturas de todos los proveedores.
 def test_system_actor_sees_every_supplier(single_connection_engine, supplier_ids):
     supplier_a, supplier_b = supplier_ids
     open_uow = sql_unit_of_work_factory(single_connection_engine)

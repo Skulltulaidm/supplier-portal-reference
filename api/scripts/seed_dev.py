@@ -1,7 +1,10 @@
+"""Crea un proveedor de demostración para probar el portal en local. No usar fuera de desarrollo."""
+
 import os
 
 import pymssql
 
+# Mismo id que usa web/.env.example en el token de desarrollo.
 DEMO_SUPPLIER_ID = "11111111-1111-4111-8111-111111111111"
 
 with pymssql.connect(
