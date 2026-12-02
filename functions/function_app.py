@@ -1,12 +1,15 @@
-"""Registro de la Azure Function: se ejecuta cada vez que llega un mensaje a la cola scan-results."""
+"""Registro de las Azure Functions: cada una se ejecuta cuando llega un mensaje a su cola (scan-results y send-email)."""
 
 import os
 
 import azure.functions as func
 import httpx
+from azure.communication.email import EmailClient
 from azure.identity import DefaultAzureCredential
 
 from scan_results import handle_message
+from send_email import AcsEmailSender
+from send_email import handle_message as handle_email_message
 
 app = func.FunctionApp()
 # Credencial de la identidad administrada de la Function: no hay contraseñas en el código.
@@ -29,3 +32,11 @@ def _authenticated_client() -> httpx.Client:
 def on_scan_result(message: func.ServiceBusMessage) -> None:
     with _authenticated_client() as api:
         handle_message(message.get_body(), api)
+
+
+# Segunda Function: envía los correos del portal. Lee la cola "send-email".
+# ACS_ENDPOINT y EMAIL_SENDER son configuración de la Function (ver README), no están en el código.
+@app.service_bus_queue_trigger(arg_name="message", queue_name="send-email", connection="SERVICE_BUS")
+def on_send_email(message: func.ServiceBusMessage) -> None:
+    client = EmailClient(os.environ["ACS_ENDPOINT"], credential)
+    handle_email_message(message.get_body(), AcsEmailSender(client, os.environ["EMAIL_SENDER"]))

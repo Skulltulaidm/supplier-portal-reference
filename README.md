@@ -19,6 +19,7 @@ Nothing here needs an Azure account or the Azure CLI. SQL Server and the Blob St
 | `Idempotency-Key` on `POST` | `modules/invoices/service.py` |
 | RFC 9457 problem documents | `platform/errors.py` |
 | Service Bus trigger that only calls the API | `functions/function_app.py`, `functions/scan_results.py` |
+| Email through Azure Communication Services, from a queue | `functions/send_email.py`, `functions/function_app.py` |
 | WAF policy: DRS 2.1 plus a rule blocking `/v1/internal` | `infra/main.tf` |
 | React page: create invoice, upload file, list | `web/src/` |
 
@@ -65,6 +66,16 @@ PY
 
 Refresh the page: the file now reads "Sin amenazas".
 
+## Sending email
+
+The `send-email` queue carries one JSON message per email. The `on_send_email` function reads it, fills a Spanish template and sends it with Azure Communication Services:
+
+```json
+{"template": "invoice_rejected", "to": "proveedor@example.com", "data": {"sat_uuid": "6c1b9f20-aaaa-4bbb-8ccc-123456789abc"}}
+```
+
+The function needs three settings: `SERVICE_BUS__fullyQualifiedNamespace`, `ACS_ENDPOINT` and `EMAIL_SENDER` (an address of the domain verified in ACS). It authenticates with its managed identity, with no keys. Nothing in the API enqueues these messages yet; the unit tests show the whole path with a fake ACS client.
+
 ## Tests
 
 ```sh
@@ -79,7 +90,7 @@ Integration tests skip themselves when the containers are down. The row-level se
 ## What is deliberately not here
 
 - **Authentication.** `DevTokenVerifier` accepts `dev:supplier:<id>` and `dev:app:<role>`. The app refuses to start outside `local`. The Entra External ID session (BFF cookie plus CSRF header) is not built.
-- **Zoho, SAT, Graph, mailer, outbox, audit log, other modules.** Only `invoices`, reduced to two statuses and one file per invoice.
+- **Zoho, SAT, Graph, outbox, audit log, other modules.** Only `invoices`, reduced to two statuses and one file per invoice.
 - **Alembic.** Plain SQL files and a small runner instead.
 - **Retries in the function.** It relies on Service Bus redelivery and the dead-letter queue. The design's scheduled copies with exponential backoff and the exception inbox are not built. A blob with no invoice completes the message; any other failure raises.
 - **Cursor pagination, `openapi.yaml` generation, import-linter.**
@@ -88,6 +99,7 @@ Integration tests skip themselves when the containers are down. The row-level se
 
 - The user-delegation SAS path (used when no account key is set). Only the account-key path ran, against Azurite.
 - The Functions host (`func` is not installed here). The handler logic is unit tested; the trigger decorator is only imported.
+- Sending a real email: the ACS call shape follows the SDK, but it never ran against a real ACS resource or domain. ACS does not deduplicate, and Service Bus delivers at least once, so a retry can send the same email twice.
 - The assumption that the Service Bus message body is the Event Grid event JSON, as `parse_event` expects.
 - Terraform ran `validate` only, never `plan` or `apply`. The policy is not yet attached to a Front Door endpoint.
 - Passwordless access to Azure SQL. `pymssql` works for the local demo; a managed-identity connection needs a different driver, which is still to be chosen.
